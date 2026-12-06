@@ -1,0 +1,62 @@
+namespace: fleetpulse
+
+imagePullSecrets: []
+
+backend:
+  image:
+    repository: fleetpulse/backend
+    tag: latest
+    pullPolicy: IfNotPresent
+  replicaCount: 2
+  port: 8080
+  resources:
+    requests:
+      cpu: 250m
+      memory: 512Mi
+    limits:
+      cpu: 1000m
+      memory: 1024Mi
+  env:
+    databaseUrl: jdbc:postgresql://fleetpulse-postgres:5432/fleetpulse
+    redisHost: fleetpulse-redis
+    redisPort: "6379"
+    kafkaBootstrapServers: fleetpulse-kafka:9092
+    telemetryMaxAgeSeconds: "300"
+    telemetryFutureSkewSeconds: "30"
+    telemetryFreshnessSeconds: "120"
+    corsAllowedOrigins: "https://fleetpulse.example.com,http://localhost:3000"
+
+frontend:
+  image:
+    repository: fleetpulse/frontend
+    tag: latest
+    pullPolicy: IfNotPresent
+  replicaCount: 2
+  port: 8080
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 250m
+      memory: 128Mi
+
+secrets:
+  databaseUsername: fleetpulse
+  databasePassword: change-me-in-production
+  jwtSecret: "Y2hhbmdlLW1lLWluLXByb2R1Y3Rpb24tdXNlLTMwLWJ5dGVzLW1pbmltdW0="
+
+ingress:
+  enabled: true
+  className: nginx
+  host: fleetpulse.example.com
+  tls:
+    enabled: false
+    secretName: fleetpulse-tls
+
+hpa:
+  enabled: true
+  minReplicas: 2
+  maxReplicas: 6
+  targetCPUUtilizationPercentage: 70
+  targetMemoryUtilizationPercentage: 80

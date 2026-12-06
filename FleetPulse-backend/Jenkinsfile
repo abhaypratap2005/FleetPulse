@@ -1,0 +1,176 @@
+pipeline {
+    agent any
+
+    options {
+        timestamps()
+        timeout(time: 30, unit: 'MINUTES')
+        buildDiscarder(logRotator(numToKeepStr: '15'))
+    }
+
+    environment {
+        BACKEND_IMAGE    = "fleetpulse/backend"
+        FRONTEND_IMAGE   = "fleetpulse/frontend"
+        IMAGE_TAG        = "${env.GIT_COMMIT ? env.GIT_COMMIT.take(8) : env.BUILD_NUMBER}"
+        REGISTRY         = "ghcr.io/fleetpulse"
+        FRONTEND_DIR     = "../fleetpulse-frontend"
+        HELM_RELEASE     = "fleetpulse"
+        KUBE_NAMESPACE   = "fleetpulse"
+    }
+
+    stages {
+        stage('1. Checkout') {
+            steps {
+                checkout scm
+                echo "Building FleetPulse tag ${IMAGE_TAG}"
+            }
+        }
+
+        stage('2. Backend Compile') {
+            steps {
+                script {
+                    if (isUnix()) {
+                        sh './mvnw -B compile'
+                    } else {
+                        bat 'mvnw.cmd -B compile'
+                    }
+                }
+            }
+        }
+
+        stage('3. Backend Tests') {
+            steps {
+                script {
+                    if (isUnix()) {
+                        sh './mvnw -B test -Dtest="!*IT"'
+                    } else {
+                        bat 'mvnw.cmd -B test -Dtest="!*IT"'
+                    }
+                }
+            }
+            post {
+                always {
+                    junit allowEmptyResults: true, testResults: 'target/surefire-reports/*.xml'
+                }
+            }
+        }
+
+        stage('4. Frontend Install & Lint') {
+            steps {
+                dir("${env.FRONTEND_DIR}") {
+                    script {
+                        if (isUnix()) {
+                            sh 'npm ci && npm run lint'
+                        } else {
+                            bat 'npm ci && npm run lint'
+                        }
+                    }
+                }
+            }
+        }
+
+        stage('5. Frontend Build') {
+            steps {
+                dir("${env.FRONTEND_DIR}") {
+                    script {
+                        if (isUnix()) {
+                            sh 'npm run build'
+                        } else {
+                            bat 'npm run build'
+                        }
+                    }
+                }
+            }
+        }
+
+        stage('6. Package Backend JAR') {
+            steps {
+                script {
+                    if (isUnix()) {
+                        sh './mvnw -B package -DskipTests'
+                    } else {
+                        bat 'mvnw.cmd -B package -DskipTests'
+                    }
+                }
+            }
+        }
+
+        stage('7. Build Docker Images') {
+            steps {
+                script {
+                    if (isUnix()) {
+                        sh "docker build -t ${REGISTRY}/${BACKEND_IMAGE}:${IMAGE_TAG} -t ${REGISTRY}/${BACKEND_IMAGE}:latest ."
+                        sh "docker build -t ${REGISTRY}/${FRONTEND_IMAGE}:${IMAGE_TAG} -t ${REGISTRY}/${FRONTEND_IMAGE}:latest ${FRONTEND_DIR}"
+                    } else {
+                        bat "docker build -t ${REGISTRY}/${BACKEND_IMAGE}:${IMAGE_TAG} -t ${REGISTRY}/${BACKEND_IMAGE}:latest ."
+                        bat "docker build -t ${REGISTRY}/${FRONTEND_IMAGE}:${IMAGE_TAG} -t ${REGISTRY}/${FRONTEND_IMAGE}:latest ${FRONTEND_DIR}"
+                    }
+                }
+            }
+        }
+
+        stage('8. Push Docker Images') {
+            when {
+                branch 'main'
+            }
+            steps {
+                withCredentials([usernamePassword(credentialsId: 'container-registry-creds', usernameVariable: 'REG_USER', passwordVariable: 'REG_PASS')]) {
+                    script {
+                        if (isUnix()) {
+                            sh 'echo "$REG_PASS" | docker login ghcr.io -u "$REG_USER" --password-stdin'
+                            sh "docker push ${REGISTRY}/${BACKEND_IMAGE}:${IMAGE_TAG}"
+                            sh "docker push ${REGISTRY}/${BACKEND_IMAGE}:latest"
+                            sh "docker push ${REGISTRY}/${FRONTEND_IMAGE}:${IMAGE_TAG}"
+                            sh "docker push ${REGISTRY}/${FRONTEND_IMAGE}:latest"
+                        } else {
+                            bat "docker login ghcr.io -u %REG_USER% -p %REG_PASS%"
+                            bat "docker push ${REGISTRY}/${BACKEND_IMAGE}:${IMAGE_TAG}"
+                            bat "docker push ${REGISTRY}/${FRONTEND_IMAGE}:${IMAGE_TAG}"
+                        }
+                    }
+                }
+            }
+        }
+
+        stage('9. Deploy to Kubernetes (Helm)') {
+            when {
+                branch 'main'
+            }
+            steps {
+                withCredentials([file(credentialsId: 'kubeconfig-prod', variable: 'KUBECONFIG')]) {
+                    script {
+                        if (isUnix()) {
+                            sh """
+                                helm upgrade --install ${HELM_RELEASE} ./k8s/fleetpulse \
+                                  --namespace ${KUBE_NAMESPACE} --create-namespace \
+                                  --set backend.image.repository=${REGISTRY}/${BACKEND_IMAGE} \
+                                  --set backend.image.tag=${IMAGE_TAG} \
+                                  --set frontend.image.repository=${REGISTRY}/${FRONTEND_IMAGE} \
+                                  --set frontend.image.tag=${IMAGE_TAG} \
+                                  --wait --timeout 5m
+                            """
+                        } else {
+                            bat """
+                                helm upgrade --install ${HELM_RELEASE} ./k8s/fleetpulse ^
+                                  --namespace ${KUBE_NAMESPACE} --create-namespace ^
+                                  --set backend.image.repository=${REGISTRY}/${BACKEND_IMAGE} ^
+                                  --set backend.image.tag=${IMAGE_TAG} ^
+                                  --set frontend.image.repository=${REGISTRY}/${FRONTEND_IMAGE} ^
+                                  --set frontend.image.tag=${IMAGE_TAG} ^
+                                  --wait --timeout 5m
+                            """
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    post {
+        success {
+            echo "FleetPulse CI/CD pipeline succeeded for tag ${IMAGE_TAG}."
+        }
+        failure {
+            echo "FleetPulse CI/CD pipeline failed for tag ${IMAGE_TAG}."
+        }
+    }
+}

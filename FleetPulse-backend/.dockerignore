@@ -1,0 +1,12 @@
+target/
+.git/
+.gitignore
+.idea/
+*.iml
+*.log
+monitoring/
+k8s/
+Jenkinsfile
+README.md
+HELP.md
+compose.yaml
