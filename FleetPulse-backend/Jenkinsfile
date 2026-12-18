@@ -12,7 +12,8 @@ pipeline {
         FRONTEND_IMAGE   = "fleetpulse/frontend"
         IMAGE_TAG        = "${env.GIT_COMMIT ? env.GIT_COMMIT.take(8) : env.BUILD_NUMBER}"
         REGISTRY         = "ghcr.io/fleetpulse"
-        FRONTEND_DIR     = "../fleetpulse-frontend"
+        BACKEND_DIR      = "FleetPulse-backend"
+        FRONTEND_DIR     = "fleetpulse-frontend"
         HELM_RELEASE     = "fleetpulse"
         KUBE_NAMESPACE   = "fleetpulse"
     }
@@ -27,11 +28,13 @@ pipeline {
 
         stage('2. Backend Compile') {
             steps {
-                script {
-                    if (isUnix()) {
-                        sh './mvnw -B compile'
-                    } else {
-                        bat 'mvnw.cmd -B compile'
+                dir("${env.BACKEND_DIR}") {
+                    script {
+                        if (isUnix()) {
+                            sh './mvnw -B compile'
+                        } else {
+                            bat 'mvnw.cmd -B compile'
+                        }
                     }
                 }
             }
@@ -39,17 +42,19 @@ pipeline {
 
         stage('3. Backend Tests') {
             steps {
-                script {
-                    if (isUnix()) {
-                        sh './mvnw -B test -Dtest="!*IT"'
-                    } else {
-                        bat 'mvnw.cmd -B test -Dtest="!*IT"'
+                dir("${env.BACKEND_DIR}") {
+                    script {
+                        if (isUnix()) {
+                            sh './mvnw -B test -Dtest="!*IT"'
+                        } else {
+                            bat 'mvnw.cmd -B test -Dtest="!*IT"'
+                        }
                     }
                 }
             }
             post {
                 always {
-                    junit allowEmptyResults: true, testResults: 'target/surefire-reports/*.xml'
+                    junit allowEmptyResults: true, testResults: 'FleetPulse-backend/target/surefire-reports/*.xml'
                 }
             }
         }
@@ -84,11 +89,13 @@ pipeline {
 
         stage('6. Package Backend JAR') {
             steps {
-                script {
-                    if (isUnix()) {
-                        sh './mvnw -B package -DskipTests'
-                    } else {
-                        bat 'mvnw.cmd -B package -DskipTests'
+                dir("${env.BACKEND_DIR}") {
+                    script {
+                        if (isUnix()) {
+                            sh './mvnw -B package -DskipTests'
+                        } else {
+                            bat 'mvnw.cmd -B package -DskipTests'
+                        }
                     }
                 }
             }
@@ -98,10 +105,10 @@ pipeline {
             steps {
                 script {
                     if (isUnix()) {
-                        sh "docker build -t ${REGISTRY}/${BACKEND_IMAGE}:${IMAGE_TAG} -t ${REGISTRY}/${BACKEND_IMAGE}:latest ."
+                        sh "docker build -t ${REGISTRY}/${BACKEND_IMAGE}:${IMAGE_TAG} -t ${REGISTRY}/${BACKEND_IMAGE}:latest ${BACKEND_DIR}"
                         sh "docker build -t ${REGISTRY}/${FRONTEND_IMAGE}:${IMAGE_TAG} -t ${REGISTRY}/${FRONTEND_IMAGE}:latest ${FRONTEND_DIR}"
                     } else {
-                        bat "docker build -t ${REGISTRY}/${BACKEND_IMAGE}:${IMAGE_TAG} -t ${REGISTRY}/${BACKEND_IMAGE}:latest ."
+                        bat "docker build -t ${REGISTRY}/${BACKEND_IMAGE}:${IMAGE_TAG} -t ${REGISTRY}/${BACKEND_IMAGE}:latest ${BACKEND_DIR}"
                         bat "docker build -t ${REGISTRY}/${FRONTEND_IMAGE}:${IMAGE_TAG} -t ${REGISTRY}/${FRONTEND_IMAGE}:latest ${FRONTEND_DIR}"
                     }
                 }
@@ -140,7 +147,7 @@ pipeline {
                     script {
                         if (isUnix()) {
                             sh """
-                                helm upgrade --install ${HELM_RELEASE} ./k8s/fleetpulse \
+                                helm upgrade --install ${HELM_RELEASE} ./${BACKEND_DIR}/k8s/fleetpulse \
                                   --namespace ${KUBE_NAMESPACE} --create-namespace \
                                   --set backend.image.repository=${REGISTRY}/${BACKEND_IMAGE} \
                                   --set backend.image.tag=${IMAGE_TAG} \
@@ -150,7 +157,7 @@ pipeline {
                             """
                         } else {
                             bat """
-                                helm upgrade --install ${HELM_RELEASE} ./k8s/fleetpulse ^
+                                helm upgrade --install ${HELM_RELEASE} ./${BACKEND_DIR}/k8s/fleetpulse ^
                                   --namespace ${KUBE_NAMESPACE} --create-namespace ^
                                   --set backend.image.repository=${REGISTRY}/${BACKEND_IMAGE} ^
                                   --set backend.image.tag=${IMAGE_TAG} ^

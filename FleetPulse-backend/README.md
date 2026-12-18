@@ -4,8 +4,10 @@ FleetPulse is a real-time fleet tracking, telemetry ingestion, and dispatch plat
 
 ## Project Structure
 
-- `D:\MiniOrder_and_InventorySystem` — Spring Boot backend, Flyway migrations (`V1`–`V4`), Docker/Compose stack, Kubernetes Helm chart (`k8s/fleetpulse`), Jenkins CI/CD (`Jenkinsfile`), and Prometheus/Grafana monitoring (`monitoring/`).
-- `D:\fleetpulse-frontend` — React + Vite (`.js` / `.jsx`) live dashboard with Leaflet map, STOMP WebSocket streaming, freshness indicators, dispatch board, and fleet management.
+- `FleetPulse-backend/` (this directory) - Spring Boot backend, Flyway migrations (`V1`-`V4`), Docker/Compose stack (`compose.yaml`), Kubernetes Helm chart (`k8s/fleetpulse`), Jenkins CI/CD (`Jenkinsfile`), and Prometheus/Grafana monitoring (`monitoring/`).
+- `../fleetpulse-frontend/` - React + Vite (`.js` / `.jsx`) live dashboard with Leaflet map, STOMP WebSocket streaming, freshness indicators, dispatch board, and fleet management.
+
+For full-stack architecture, configuration reference, and API documentation, see the root [README.md](../README.md).
 
 ## Key Capabilities
 
@@ -32,7 +34,7 @@ docker compose up --build -d
 # Backend (requires Postgres, Redis, Kafka or set REDIS_ENABLED=false KAFKA_ENABLED=false)
 .\mvnw.cmd spring-boot:run
 
-# Frontend (in D:\fleetpulse-frontend)
+# Frontend (from ../fleetpulse-frontend)
 npm install
 npm run dev
 ```
@@ -46,7 +48,7 @@ npm run dev
 # Full test suite including Testcontainers PostgreSQL integration tests (requires Docker)
 .\mvnw.cmd test
 
-# Frontend lint & build (in D:\fleetpulse-frontend)
+# Frontend lint & build (from ../fleetpulse-frontend)
 npm run lint
 npm run build
 ```
